@@ -86,8 +86,27 @@ def consumeSpool(spool_id, use_weight=None, use_length=None):
     payload=payload,
     status=response.status_code,
   )
-  #print(response.status_code)
-  #print(response.text)
+  # Empty is empty: a spool the tally has run to zero leaves the active list.
+  try:
+    remaining = response.json().get("remaining_weight")
+  except ValueError:
+    remaining = None
+  if response.ok and remaining is not None and remaining <= 0:
+    markSpoolEmpty(spool_id)
+
+def markSpoolEmpty(spool_id):
+  """The printer ran a spool out, so it is empty whatever the tally says. What
+  the tally misses (feed-path leftovers, load primes) otherwise lingers as a
+  few phantom grams that the next print plans around."""
+  payload = {"remaining_weight": 0, "archived": True}
+  log(f'Spool {spool_id} is empty; setting remaining weight to 0 and archiving it')
+  response = requests.patch(f"{SPOOLMAN_API_URL}/spool/{spool_id}", json=payload)
+  _log_spoolman_change(
+    "mark_spool_empty",
+    spool_id=spool_id,
+    payload=payload,
+    status=response.status_code,
+  )
 
 def fetchSettings():
   response = requests.get(f"{SPOOLMAN_API_URL}/setting/")
