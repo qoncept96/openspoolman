@@ -29,6 +29,12 @@ from filament_usage_tracker import LIVE_GCODE_STATES, FilamentUsageTracker
 MQTT_CLIENT = {}  # Global variable storing MQTT Client
 MQTT_CLIENT_CONNECTED = False
 MQTT_KEEPALIVE = 60
+# The printer reports several times a minute even when idle, so long silence
+# means the connection is dead even if paho never called on_disconnect.
+LAST_MESSAGE_AT = 0.0
+LAST_PUSHALL_AT = 0.0
+QUIET_AFTER = 180  # nudge with one PUSH_ALL (P1 series dislikes frequent pushall)
+STALE_AFTER = 360  # give up on the client and reconnect
 LAST_AMS_CONFIG = {}  # Global variable storing last AMS configuration
 
 PRINTER_STATE = {}
@@ -596,7 +602,8 @@ def clear_ams_tray_assignment(ams_id, tray_id):
 
 # Inspired by https://github.com/Donkie/Spoolman/issues/217#issuecomment-2303022970
 def on_message(client, userdata, msg):
-  global LAST_AMS_CONFIG, PRINTER_STATE, PRINTER_STATE_LAST, PENDING_PRINT_METADATA, PRINTER_MODEL
+  global LAST_AMS_CONFIG, PRINTER_STATE, PRINTER_STATE_LAST, PENDING_PRINT_METADATA, PRINTER_MODEL, LAST_MESSAGE_AT
+  LAST_MESSAGE_AT = time.monotonic()
   
   try:
     data = json.loads(msg.payload.decode())
@@ -675,8 +682,9 @@ def on_message(client, userdata, msg):
     traceback.print_exc()
 
 def on_connect(client, userdata, flags, rc):
-  global MQTT_CLIENT_CONNECTED
+  global MQTT_CLIENT_CONNECTED, LAST_MESSAGE_AT, LAST_PUSHALL_AT
   MQTT_CLIENT_CONNECTED = True
+  LAST_MESSAGE_AT = LAST_PUSHALL_AT = time.monotonic()
   log("Connected with result code " + str(rc))
   client.subscribe(f"device/{PRINTER_ID}/report")
   publish(client, GET_VERSION)
@@ -687,21 +695,56 @@ def on_disconnect(client, userdata, rc):
   MQTT_CLIENT_CONNECTED = False
   log("Disconnected with result code " + str(rc))
   
+def _new_client():
+  client = mqtt.Client()
+  client.username_pw_set("bblp", PRINTER_CODE)
+  ssl_ctx = ssl.create_default_context()
+  ssl_ctx.check_hostname = False
+  ssl_ctx.verify_mode = ssl.CERT_NONE
+  client.tls_set_context(ssl_ctx)
+  client.tls_insecure_set(True)
+  client.on_connect = on_connect
+  client.on_disconnect = on_disconnect
+  client.on_message = on_message
+  return client
+
+def _unhealthy_reason():
+  thread = getattr(MQTT_CLIENT, "_thread", None)
+  if thread is None or not thread.is_alive():
+    return "thread dead"
+  silent = time.monotonic() - LAST_MESSAGE_AT
+  if silent > STALE_AFTER:
+    return f"no message for {int(silent)}s"
+  return None
+
+def _connection_healthy():
+  return _unhealthy_reason() is None
+
+def _watchdog():
+  global MQTT_CLIENT, MQTT_CLIENT_CONNECTED, LAST_PUSHALL_AT
+  reason = _unhealthy_reason()
+  if reason:
+    log(f"⚠️ MQTT watchdog: {reason}, reconnecting", flush=True)
+    old = MQTT_CLIENT
+    for stop in (old.loop_stop, old.disconnect):
+      try:
+        stop()
+      except Exception:
+        pass
+    MQTT_CLIENT = _new_client()
+    MQTT_CLIENT_CONNECTED = False
+    return
+  now = time.monotonic()
+  if now - LAST_MESSAGE_AT > QUIET_AFTER and now - LAST_PUSHALL_AT > QUIET_AFTER:
+    LAST_PUSHALL_AT = now
+    publish(MQTT_CLIENT, PUSH_ALL)
+
 def async_subscribe():
   global MQTT_CLIENT
   global MQTT_CLIENT_CONNECTED
   
   MQTT_CLIENT_CONNECTED = False
-  MQTT_CLIENT = mqtt.Client()
-  MQTT_CLIENT.username_pw_set("bblp", PRINTER_CODE)
-  ssl_ctx = ssl.create_default_context()
-  ssl_ctx.check_hostname = False
-  ssl_ctx.verify_mode = ssl.CERT_NONE
-  MQTT_CLIENT.tls_set_context(ssl_ctx)
-  MQTT_CLIENT.tls_insecure_set(True)
-  MQTT_CLIENT.on_connect = on_connect
-  MQTT_CLIENT.on_disconnect = on_disconnect
-  MQTT_CLIENT.on_message = on_message
+  MQTT_CLIENT = _new_client()
   
   while True:
     while not MQTT_CLIENT_CONNECTED:
@@ -716,6 +759,7 @@ def async_subscribe():
       time.sleep(15)
 
     time.sleep(15)
+    _watchdog()
 
 def init_mqtt(daemon: bool = False):
   # Start the asynchronous processing in a separate thread
@@ -740,4 +784,4 @@ def getMqttClient():
 def isMqttClientConnected():
   global MQTT_CLIENT_CONNECTED
 
-  return MQTT_CLIENT_CONNECTED
+  return MQTT_CLIENT_CONNECTED and _connection_healthy()
