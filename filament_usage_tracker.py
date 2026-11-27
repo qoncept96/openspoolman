@@ -283,6 +283,10 @@ class FilamentUsageTracker:
     # Process-lifetime one-shot, deliberately not reset per print: see
     # _reconcile_stale_running.
     self._startup_reconciled = False
+    # Last task/subtask ids the printer sent. Only full reports (pushall) carry
+    # them; the delta that flips PAUSE -> RUNNING usually doesn't.
+    self._last_task_id = None
+    self._last_subtask_id = None
 
   def set_print_metadata(self, metadata: dict | None) -> None:
     metadata = metadata or {}
@@ -324,6 +328,10 @@ class FilamentUsageTracker:
 
     previous_state = self.gcode_state
     self.gcode_state = print_obj.get("gcode_state", self.gcode_state)
+    if print_obj.get("task_id") is not None:
+      self._last_task_id = print_obj["task_id"]
+    if print_obj.get("subtask_id") is not None:
+      self._last_subtask_id = print_obj["subtask_id"]
     if (print_obj.get("gcode_state") or "").upper() in LIVE_GCODE_STATES:
       self._print_id_awaiting_live_since = None
     if "mc_remaining_time" in print_obj:
@@ -365,9 +373,9 @@ class FilamentUsageTracker:
         self._handle_print_abort(status=status)
 
     if self.gcode_state == "RUNNING" and previous_state != "RUNNING" and self.active_model is None:
-      task_id = print_obj.get("task_id")
-      subtask_id = print_obj.get("subtask_id")
-      self._attempt_print_resume(task_id, subtask_id)
+      # Not print_obj's ids: after a restart during a pause, the resume delta
+      # lacks them and the checkpoint would never match.
+      self._attempt_print_resume(self._last_task_id, self._last_subtask_id)
 
   def is_print_live(self) -> bool:
     """True when a print is in flight, by the printer's own state."""
