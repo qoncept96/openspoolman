@@ -1,3 +1,13 @@
+import os
+import tempfile
+
+# Point print history at a throwaway DB before any app module is imported.
+# Without this, running pytest inside the container writes test prints into
+# the live data/3d_printer_logs.db.
+os.environ["OPENSPOOLMAN_PRINT_HISTORY_DB"] = os.path.join(
+    tempfile.mkdtemp(prefix="openspoolman-test-"), "3d_printer_logs.db"
+)
+
 import pytest
 
 import test_data
