@@ -361,7 +361,8 @@ class FilamentUsageTracker:
       self._handle_print_end()
 
     elif (
-        previous_state == "RUNNING"
+        # PAUSE too: cancelling from a pause (e.g. a runout) goes PAUSE -> FAILED.
+        previous_state in LIVE_GCODE_STATES
         and self._is_abort_state(self.gcode_state)
         and self.active_model is not None
     ):
