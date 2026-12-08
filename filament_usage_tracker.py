@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from config import EXTERNAL_SPOOL_AMS_ID, EXTERNAL_SPOOL_ID, TRACK_LAYER_USAGE
-from spoolman_client import consumeSpool
+from spoolman_client import consumeSpool, markSpoolEmpty
 from spoolman_service import fetchSpools, getAMSFromTray, trayUid
 from tools_3mf import copyLastDownload, download3mfFromCloud, download3mfFromFTP, download3mfFromLocalFilesystem
 from print_history import update_filament_spool, update_filament_grams_used, get_all_filament_usage_for_print, update_layer_tracking, close_stale_running_prints, record_split_spool, get_filament_for_slot
@@ -1120,6 +1120,13 @@ class FilamentUsageTracker:
     log(f"[filament-tracker] Tray {tray_uid} is empty; printer switched to {current_uid}, following it")
     self._tray_substitutions[tray_uid] = current_uid
     update_checkpoint_tray_substitutions(self._tray_substitutions)
+    # The printer only switches when the spool ran out, so it is empty now.
+    empty_spool = self._lookup_spool_for_tray(tray_uid)
+    if empty_spool is not None:
+      try:
+        markSpoolEmpty(empty_spool)
+      except Exception as exc:
+        log(f"[filament-tracker] Could not mark spool {empty_spool} empty: {exc}")
     return current_uid
 
   def _resolve_tray_mapping(self, filament_index: int) -> int | None:
