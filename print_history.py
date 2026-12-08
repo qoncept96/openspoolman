@@ -474,8 +474,14 @@ _BUCKET_PREDICATES = {
     "split": _PRED_SPLIT,
 }
 
+#: Buckets that need a human. "split" is informational - the swap was billed
+#: correctly and there is nothing to clear it with - so it keeps its own filter
+#: and count but stays out of the attention total and list.
+_INFO_ONLY_BUCKETS = ("split",)
+
 def _pred_attention() -> str:
-  return " OR ".join(f"({sql.strip()})" for sql in _BUCKET_PREDICATES.values())
+  return " OR ".join(f"({sql.strip()})" for name, sql in _BUCKET_PREDICATES.items()
+                     if name not in _INFO_ONLY_BUCKETS)
 
 #: Keys accepted by /print_history?filter= and by the API. "all" is the default
 #: and means no WHERE clause at all.
