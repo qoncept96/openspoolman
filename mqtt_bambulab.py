@@ -674,7 +674,8 @@ def on_message(client, userdata, msg):
               tray["unmapped_bambu_tag"] = tray_uuid
               tray["issue"] = True
               clear_active_spool_for_tray(ams['id'], tray['id'])
-              clear_ams_tray_assignment(ams['id'], tray['id'])
+              # The printer read this spool's RFID itself; resetting its tray here would
+              # publish a command on every AMS report (mid-print too).
           else:
             log(
                 f"    - [{num2letter(ams['id'])}{tray['id']}]")

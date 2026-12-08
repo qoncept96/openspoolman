@@ -135,7 +135,10 @@ def _augment_tray(spool_list, tray_data, ams_id, tray_id):
   )
   if empty_condition:
     spoolman_service.clear_active_spool_for_tray(ams_id, tray_id)
-    mqtt_bambulab.clear_ams_tray_assignment(ams_id, tray_id)
+    # Only reset the printer slot while it still reports a material; otherwise this would
+    # publish a command for every empty tray on every page load.
+    if (tray_data.get("tray_type") or "").strip():
+      mqtt_bambulab.clear_ams_tray_assignment(ams_id, tray_id)
 
 
 def _select_spool_color_hex(spool_data):
