@@ -208,7 +208,9 @@ def augmentTrayDataWithSpoolMan(spool_list, tray_data, ams_id, tray_id):
   tray_type_unselected = has_tray_type_key and tray_type_clean == ""
 
   # If the tray_type field is missing entirely, treat it as "no tray info" and drop stale data.
-  if not has_tray_type_key:
+  # The external slot has no presence sensor: an empty tray_type there means it was reset
+  # on the printer, so treat it as empty too.
+  if not has_tray_type_key or (tray_type_unselected and str(ams_id) == str(EXTERNAL_SPOOL_AMS_ID)):
     for field in [
       "name",
       "vendor",
