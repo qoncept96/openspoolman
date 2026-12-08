@@ -9,6 +9,7 @@ import os
 import re
 import time
 import io
+import shutil
 from datetime import datetime
 from config import PRINTER_CODE, PRINTER_IP
 from urllib.parse import urlparse
@@ -214,6 +215,42 @@ def download3mfFromLocalFilesystem(path, destFile):
   with open(path, "rb") as src_file:
     destFile.write(src_file.read())
 
+#: The last 3MF fetched for print metadata, kept so the tracker's own load at print
+#: start can reuse it. The printer is fetched from twice within seconds of a print
+#: starting, and it sometimes refuses the second FTP session (code 13 on every
+#: path) - which left the whole print untracked and stuck RUNNING.
+_LAST_DOWNLOAD = {"url": None, "path": None}
+_LAST_DOWNLOAD_LOCK = threading.Lock()
+
+
+def _remember_download(url, src_path):
+  fd, keep_path = tempfile.mkstemp(suffix=".3mf", prefix="last-download-")
+  os.close(fd)
+  shutil.copyfile(src_path, keep_path)
+  with _LAST_DOWNLOAD_LOCK:
+    old_path = _LAST_DOWNLOAD["path"]
+    _LAST_DOWNLOAD.update(url=url, path=keep_path)
+  if old_path:
+    try:
+      os.remove(old_path)
+    except OSError:
+      pass
+
+
+def copyLastDownload(url, destFile):
+  """Write the 3MF already fetched for `url` into destFile. False if there isn't one."""
+  with _LAST_DOWNLOAD_LOCK:
+    if not url or _LAST_DOWNLOAD["url"] != url or not _LAST_DOWNLOAD["path"]:
+      return False
+    try:
+      with open(_LAST_DOWNLOAD["path"], "rb") as src_file:
+        destFile.write(src_file.read())
+    except OSError:
+      return False
+  log(f"Reusing the 3MF already downloaded for {url}")
+  return True
+
+
 def getMetaDataFrom3mf(url):
   """
   Download a 3MF file from a URL, unzip it, and parse filament usage.
@@ -247,6 +284,7 @@ def getMetaDataFrom3mf(url):
           return {}
       
       temp_file.close()
+      _remember_download(url, temp_file_name)
       metadata["model_path"] = url
 
       parsed_url = urlparse(url)

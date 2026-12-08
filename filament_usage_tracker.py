@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from config import EXTERNAL_SPOOL_AMS_ID, EXTERNAL_SPOOL_ID, TRACK_LAYER_USAGE
 from spoolman_client import consumeSpool
 from spoolman_service import fetchSpools, getAMSFromTray, trayUid
-from tools_3mf import download3mfFromCloud, download3mfFromFTP, download3mfFromLocalFilesystem
+from tools_3mf import copyLastDownload, download3mfFromCloud, download3mfFromFTP, download3mfFromLocalFilesystem
 from print_history import update_filament_spool, update_filament_grams_used, get_all_filament_usage_for_print, update_layer_tracking, close_stale_running_prints, record_split_spool, get_filament_for_slot
 from logger import log
 
@@ -585,7 +585,9 @@ class FilamentUsageTracker:
     uri = urlparse(model_url)
     try:
       with tempfile.NamedTemporaryFile(suffix=".3mf", delete=False) as model_file:
-        if uri.scheme in ("https", "http"):
+        if copyLastDownload(model_url, model_file):
+          pass
+        elif uri.scheme in ("https", "http"):
           log(f"[filament-tracker] Downloading model via HTTP(S): {model_url}")
           download3mfFromCloud(model_url, model_file)
         elif uri.scheme == "local":
@@ -593,7 +595,10 @@ class FilamentUsageTracker:
           download3mfFromLocalFilesystem(uri.path, model_file)
         else:
           log(f"[filament-tracker] Downloading model via FTP: {model_url}")
-          download3mfFromFTP(model_url.rpartition('/')[-1], model_file) # Pull just filename to clear out any unexpected paths
+          if not download3mfFromFTP(model_url.rpartition('/')[-1], model_file): # Pull just filename to clear out any unexpected paths
+            model_file.close()
+            os.remove(model_file.name)
+            return None
         return model_file.name
     except Exception as exc:
       log(f"Failed to fetch model: {exc}")
