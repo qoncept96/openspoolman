@@ -21,6 +21,7 @@ from messages import GET_VERSION, PUSH_ALL, AMS_FILAMENT_SETTING
 from spoolman_service import spendFilaments, setActiveTray, fetchSpools, clear_active_spool_for_tray, getAMSFromTray, trayUid
 from tools_3mf import getMetaDataFrom3mf
 import time
+import temp_clamp
 import copy
 from collections.abc import Mapping
 from logger import append_to_rotating_file, log
@@ -628,6 +629,7 @@ def on_message(client, userdata, msg):
     if AUTO_SPEND:
         processMessage(data)
         FILAMENT_TRACKER.on_message(data)
+        temp_clamp.check(PRINTER_STATE, lambda m: publish(client, m))
       
     # Save external spool tray data
     if "print" in data and "vt_tray" in data["print"]:
