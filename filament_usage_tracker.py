@@ -39,6 +39,9 @@ ABORT_INDICATOR_STATES = {
     "IDLE",
     "FAILED",
 }
+#: print_error the printer reports when the user cancels a job (HMS 0300-400C);
+#: gcode_state is FAILED then too.
+PRINT_ERROR_CANCELLED = 50348044
 
 
 def _checkpoint_dir() -> Path:
@@ -265,6 +268,7 @@ class FilamentUsageTracker:
     self._layer_tracking_start_time = None
     self._pending_usage_mm = {}
     self._mc_remaining_time_minutes = None
+    self._print_error = 0
     self._ams_tray_loaded = {}
     self._tray_now_mapping_value = None
     self._tray_substitutions = {}
@@ -334,6 +338,8 @@ class FilamentUsageTracker:
       self._last_subtask_id = print_obj["subtask_id"]
     if (print_obj.get("gcode_state") or "").upper() in LIVE_GCODE_STATES:
       self._print_id_awaiting_live_since = None
+    if "print_error" in print_obj:
+      self._print_error = print_obj.get("print_error") or 0
     if "mc_remaining_time" in print_obj:
       try:
         self._mc_remaining_time_minutes = float(print_obj["mc_remaining_time"])
@@ -366,9 +372,10 @@ class FilamentUsageTracker:
         and self._is_abort_state(self.gcode_state)
         and self.active_model is not None
     ):
+        # A user cancel also arrives as FAILED; only its print_error tells them apart.
         status = (
             LAYER_TRACKING_STATUS_FAILED
-            if self.gcode_state == "FAILED"
+            if self.gcode_state == "FAILED" and self._print_error != PRINT_ERROR_CANCELLED
             else LAYER_TRACKING_STATUS_ABORTED
         )
         self._handle_print_abort(status=status)
