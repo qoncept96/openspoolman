@@ -968,7 +968,9 @@ class FilamentUsageTracker:
     for filament_index in self._total_usage_mm_per_filament:
       spool_id = self._get_spool_id_for_filament(filament_index)
       if spool_id is None:
+        log(f"[filament-tracker] Filament {filament_index + 1}: no spool assigned to its tray")
         continue
+      log(f"[filament-tracker] Filament {filament_index + 1}: bound spool {spool_id}")
 
       update_filament_spool(self.print_id, filament_index + 1, spool_id)
       self._filament_spool_id_map[filament_index] = spool_id
